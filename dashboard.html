@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Zero Trust IoT Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/socket.io@4.4.1/dist/socket.io.min.js"></script>
+<script>
+  const socket = io('http://192.168.0.111:5000', {transports: ['websocket', 'polling']});
+</script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+body{background:#f0f2f5;color:#1a1a1a;min-height:100vh}
+.topbar{background:#fff;border-bottom:1px solid #e5e5e5;padding:14px 24px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:10}
+.topbar-left h1{font-size:16px;font-weight:700;color:#111}
+.topbar-left p{font-size:11px;color:#9ca3af;margin-top:2px}
+.topbar-right{display:flex;gap:10px;align-items:center}
+.live-badge{background:#dcfce7;color:#166534;font-size:11px;padding:4px 12px;border-radius:20px;font-weight:700;animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.6}}
+.conn-indicator{display:flex;align-items:center;gap:6px;font-size:12px}
+.conn-dot{width:8px;height:8px;border-radius:50%;background:#ef4444}
+.conn-dot.ok{background:#22c55e}
+.content{padding:20px;max-width:1200px;margin:0 auto}
+.stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}
+.stat-card{background:#fff;border-radius:12px;padding:18px;border:1px solid #e5e5e5}
+.stat-label{font-size:12px;color:#6b7280;margin-bottom:6px;font-weight:500}
+.stat-value{font-size:28px;font-weight:700;color:#111;line-height:1}
+.stat-sub{font-size:11px;color:#9ca3af;margin-top:6px}
+.panels-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.panel{background:#fff;border-radius:12px;border:1px solid #e5e5e5;overflow:hidden}
+.panel.full{grid-column:1/-1}
+.panel-head{padding:14px 18px;border-bottom:1px solid #f0f0f0;display:flex;justify-content:space-between;align-items:center}
+.panel-head h3{font-size:14px;font-weight:600;color:#111}
+.panel-head span{font-size:11px;color:#9ca3af}
+.panel-body{padding:16px 18px}
+.alert-list{max-height:260px;overflow-y:auto}
+.alert-row{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid #f5f5f5}
+.alert-row:last-child{border-bottom:none}
+.status-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;margin-top:4px}
+.dot-allow{background:#22c55e}
+.dot-alert{background:#f59e0b}
+.dot-block{background:#ef4444}
+.dot-monitor{background:#94a3b8}
+.dot-blocked{background:#a855f7}
+.alert-content{flex:1;min-width:0}
+.alert-device{font-size:13px;font-weight:600;color:#111}
+.alert-meta{font-size:11px;color:#9ca3af;margin-top:2px}
+.pill{font-size:10px;font-weight:700;padding:3px 10px;border-radius:20px;flex-shrink:0}
+.pill-allow{background:#dcfce7;color:#166534}
+.pill-alert{background:#fef3c7;color:#92400e}
+.pill-block{background:#fee2e2;color:#991b1b}
+.pill-monitor{background:#f1f5f9;color:#475569}
+.pill-blocked{background:#fae8ff;color:#7e22ce}
+.gauge-group{margin-bottom:16px}
+.gauge-labels{display:flex;justify-content:space-between;margin-bottom:5px}
+.gauge-name{font-size:12px;color:#6b7280;font-weight:500}
+.gauge-val{font-size:12px;font-weight:700;color:#111}
+.gauge-track{height:8px;background:#f1f5f9;border-radius:6px;overflow:hidden}
+.gauge-bar{height:100%;border-radius:6px;transition:width 0.7s ease,background-color 0.5s ease;width:0%}
+.threshold-hint{margin-top:12px;padding:10px 12px;background:#f8fafc;border-radius:8px;font-size:11px;color:#6b7280;display:flex;gap:16px}
+.log-console{font-family:'Courier New',Courier,monospace;font-size:11px;max-height:160px;overflow-y:auto;background:#0f172a;border-radius:8px;padding:12px}
+.log-entry{padding:2px 0;display:flex;gap:8px}
+.log-ts{color:#475569;flex-shrink:0}
+.log-ok{color:#4ade80}
+.log-warn{color:#fbbf24}
+.log-err{color:#f87171}
+.log-info{color:#94a3b8}
+.toast-wrap{position:fixed;top:74px;right:20px;z-index:999;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.toast{background:#fff;border-radius:10px;border:1px solid #e5e5e5;padding:12px 16px;font-size:12px;min-width:280px;max-width:340px;pointer-events:all;animation:slideIn 0.3s ease;box-shadow:0 4px 16px rgba(0,0,0,0.1)}
+.toast.alert-toast{border-left:4px solid #f59e0b}
+.toast.block-toast{border-left:4px solid #ef4444}
+.toast-title{font-weight:700;margin-bottom:2px}
+.toast-body{color:#6b7280}
+@keyframes slideIn{from{transform:translateX(50px);opacity:0}to{transform:translateX(0);opacity:1}}
+@keyframes slideOut{to{transform:translateX(50px);opacity:0}}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-left">
+    <h1>⚡ Zero Trust IoT — Alert Dashboard</h1>
+    <p id="broker-status">Connecting to broker...</p>
+  </div>
+  <div class="topbar-right">
+    <div class="conn-indicator">
+      <div class="conn-dot" id="conn-dot"></div>
+      <span id="conn-text" style="color:#9ca3af">Disconnected</span>
+    </div>
+    <span class="live-badge">● LIVE</span>
+  </div>
+</div>
+
+<div class="content">
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-label">📨 Messages received</div>
+      <div class="stat-value" id="stat-msgs">0</div>
+      <div class="stat-sub">total MQTT packets</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">🚨 Anomalies detected</div>
+      <div class="stat-value" id="stat-anomalies" style="color:#ef4444">0</div>
+      <div class="stat-sub">ALERT + BLOCK events</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">⚡ Last action</div>
+      <div class="stat-value" id="stat-action" style="font-size:18px;padding-top:4px">—</div>
+      <div class="stat-sub" id="stat-score">anomaly score: —</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">📡 Device</div>
+      <div class="stat-value" style="font-size:14px;color:#22c55e;padding-top:6px">● Active</div>
+      <div class="stat-sub" id="stat-lastseen">ESP32_DEV_001 — never seen</div>
+    </div>
+  </div>
+
+  <div class="panels-grid">
+    <div class="panel">
+      <div class="panel-head">
+        <h3>🔔 Live alert feed</h3>
+        <span id="alert-count">0 events</span>
+      </div>
+      <div class="panel-body">
+        <div class="alert-list" id="alert-feed">
+          <div style="text-align:center;padding:30px;color:#9ca3af;font-size:13px">
+            Waiting for messages from ESP32...
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h3>📊 Device telemetry</h3>
+        <span>ESP32_DEV_001</span>
+      </div>
+      <div class="panel-body">
+        <div class="gauge-group">
+          <div class="gauge-labels"><span class="gauge-name">🌡 Temperature</span><span class="gauge-val" id="g-temp">--</span></div>
+          <div class="gauge-track"><div class="gauge-bar" id="gb-temp" style="background:#22c55e"></div></div>
+        </div>
+        <div class="gauge-group">
+          <div class="gauge-labels"><span class="gauge-name">💧 Humidity</span><span class="gauge-val" id="g-hum">--</span></div>
+          <div class="gauge-track"><div class="gauge-bar" id="gb-hum" style="background:#3b82f6"></div></div>
+        </div>
+        <div class="gauge-group">
+          <div class="gauge-labels"><span class="gauge-name">🛡 Trust level (on-device)</span><span class="gauge-val" id="g-trust">--</span></div>
+          <div class="gauge-track"><div class="gauge-bar" id="gb-trust" style="background:#22c55e"></div></div>
+        </div>
+        <div class="gauge-group">
+          <div class="gauge-labels"><span class="gauge-name">🤖 AI anomaly score</span><span class="gauge-val" id="g-score">--</span></div>
+          <div class="gauge-track"><div class="gauge-bar" id="gb-score" style="background:#22c55e"></div></div>
+        </div>
+        <div class="threshold-hint">
+          <span>🟢 &lt;0.4 = ALLOW</span>
+          <span>🟡 0.4–0.7 = ALERT</span>
+          <span>🔴 ≥0.7 = BLOCK</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel full">
+      <div class="panel-head">
+        <h3>🖥 Gateway console log</h3>
+        <span>live output from dashboard_server.py</span>
+      </div>
+      <div class="panel-body">
+        <div class="log-console" id="log-feed">
+          <div class="log-entry"><span class="log-info">Waiting for connection...</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toast-wrap"></div>
+
+<script>
+let totalMsgs = 0, totalAnomalies = 0, alertCount = 0;
+
+socket.on('connect', () => {
+  document.getElementById('conn-dot').classList.add('ok');
+  document.getElementById('conn-text').textContent = 'Connected';
+  document.getElementById('conn-text').style.color = '#166534';
+  document.getElementById('broker-status').textContent = 'Connected to Mosquitto broker — ' + new Date().toLocaleTimeString();
+  addLog('[DASHBOARD] Connected to gateway server', 'ok');
+});
+
+socket.on('disconnect', () => {
+  document.getElementById('conn-dot').classList.remove('ok');
+  document.getElementById('conn-text').textContent = 'Disconnected';
+  document.getElementById('conn-text').style.color = '#9ca3af';
+  addLog('[DASHBOARD] Lost connection — check if dashboard_server.py is running', 'err');
+});
+
+socket.on('new_event', (e) => {
+  totalMsgs++;
+  document.getElementById('stat-msgs').textContent = totalMsgs;
+
+  if (e.action === 'ALERT' || e.action === 'BLOCK') {
+    totalAnomalies++;
+    document.getElementById('stat-anomalies').textContent = totalAnomalies;
+  }
+
+  const dotClass = {'ALLOW':'dot-allow','ALERT':'dot-alert','BLOCK':'dot-block','MONITOR':'dot-monitor','BLOCKED':'dot-blocked'}[e.action] || 'dot-monitor';
+  const pillClass = {'ALLOW':'pill-allow','ALERT':'pill-alert','BLOCK':'pill-block','MONITOR':'pill-monitor','BLOCKED':'pill-blocked'}[e.action] || 'pill-monitor';
+
+  alertCount++;
+  document.getElementById('alert-count').textContent = alertCount + ' events';
+
+  const feed = document.getElementById('alert-feed');
+  if (feed.querySelector('div[style]')) feed.innerHTML = '';
+
+  const row = document.createElement('div');
+  row.className = 'alert-row';
+  row.innerHTML = `
+    <div class="status-dot ${dotClass}"></div>
+    <div class="alert-content">
+      <div class="alert-device">${e.device_id}</div>
+      <div class="alert-meta">${e.time} · Temp: ${e.temp}°C · Score: ${e.score} · Trust: ${e.trust} · Samples: ${e.sample_count}</div>
+    </div>
+    <span class="pill ${pillClass}">${e.action}</span>`;
+  feed.insertBefore(row, feed.firstChild);
+  if (feed.children.length > 40) feed.removeChild(feed.lastChild);
+
+  const actionEl = document.getElementById('stat-action');
+  actionEl.textContent = e.action;
+  actionEl.style.color = {'BLOCK':'#ef4444','ALERT':'#f59e0b','ALLOW':'#22c55e'}[e.action] || '#94a3b8';
+  document.getElementById('stat-score').textContent = 'anomaly score: ' + e.score;
+
+  addLog(`[AI] ${e.device_id} | Temp=${e.temp}°C | Trust=${e.trust} | Score=${e.score} | Action=${e.action}`,
+    e.action==='BLOCK' ? 'err' : e.action==='ALERT' ? 'warn' : 'ok');
+});
+
+socket.on('device_update', (d) => {
+  const tempPct = Math.min(100, Math.max(0, ((d.temp + 10) / 90) * 100));
+  const humPct = d.hum ? Math.min(100, d.hum) : 0;
+  const trustPct = d.trust === 'NORMAL' ? 85 : d.trust === 'SUSPICIOUS' ? 45 : 15;
+  const scorePct = Math.min(100, (d.score || 0) * 130);
+  const tempColor = d.temp > 50 ? '#ef4444' : d.temp > 35 ? '#f59e0b' : '#22c55e';
+  const trustColor = d.trust === 'NORMAL' ? '#22c55e' : d.trust === 'SUSPICIOUS' ? '#f59e0b' : '#ef4444';
+  const scoreColor = d.score >= 0.7 ? '#ef4444' : d.score >= 0.4 ? '#f59e0b' : '#22c55e';
+
+  document.getElementById('gb-temp').style.cssText = `width:${tempPct.toFixed(1)}%;background:${tempColor}`;
+  document.getElementById('gb-hum').style.cssText = `width:${humPct.toFixed(1)}%;background:#3b82f6`;
+  document.getElementById('gb-trust').style.cssText = `width:${trustPct}%;background:${trustColor}`;
+  document.getElementById('gb-score').style.cssText = `width:${scorePct.toFixed(1)}%;background:${scoreColor}`;
+
+  document.getElementById('g-temp').textContent = d.temp + '°C';
+  document.getElementById('g-hum').textContent = (d.hum || '--') + '%';
+  document.getElementById('g-trust').textContent = d.trust;
+  document.getElementById('g-score').textContent = d.score;
+  document.getElementById('stat-lastseen').textContent = `${d.device_id} — last seen ${d.last_seen} (${d.message_count} msgs)`;
+});
+
+socket.on('security_alert', (a) => {
+  const wrap = document.getElementById('toast-wrap');
+  const t = document.createElement('div');
+  t.className = `toast ${a.level}-toast`;
+  t.innerHTML = `<div class="toast-title">${a.level === 'block' ? '🔴 DEVICE BLOCKED' : '🟡 ALERT TRIGGERED'}</div>
+    <div class="toast-body">${a.msg}</div>`;
+  wrap.insertBefore(t, wrap.firstChild);
+  setTimeout(() => {
+    t.style.animation = 'slideOut 0.3s ease forwards';
+    setTimeout(() => t.remove(), 300);
+  }, 5000);
+});
+
+function addLog(msg, type) {
+  const feed = document.getElementById('log-feed');
+  if (feed.children.length === 1 && feed.firstChild.textContent.includes('Waiting')) feed.innerHTML = '';
+  const entry = document.createElement('div');
+  entry.className = 'log-entry';
+  entry.innerHTML = `<span class="log-ts">${new Date().toLocaleTimeString()}</span><span class="log-${type||'info'}">${msg}</span>`;
+  feed.insertBefore(entry, feed.firstChild);
+  if (feed.children.length > 60) feed.removeChild(feed.lastChild);
+}
+</script>
+</body>
+</html>
